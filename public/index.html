@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QR Attendance</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 16px; box-sizing: border-box; }
+    .card { text-align: center; padding: 24px; border: 2px solid #000; border-radius: 12px; max-width: 360px; width: 100%; box-sizing: border-box; }
+    #qrcode { margin: 20px auto; display: inline-block; }
+    .timer { font-size: 1.1rem; font-weight: 600; }
+    .ok { color: #0a7a2f; } .bad { color: #b00020; }
+    .hidden { display: none; }
+    input, button { width: 100%; padding: 10px; margin-top: 10px; font-size: 1rem; box-sizing: border-box; border-radius: 8px; }
+    input { border: 1px solid #999; }
+    button { background: #000; color: #fff; border: none; cursor: pointer; font-weight: 600; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+
+  <!-- VIEW 1: QR Generator (shown on projector) -->
+  <div class="card" id="generatorView">
+    <h2>Scan for Attendance</h2>
+    <div id="qrcode"></div>
+    <div class="timer">Refreshing in <span id="countdown">10</span>s</div>
+  </div>
+
+  <!-- VIEW 2: Attendance Form (shown on student's phone) -->
+  <div class="card hidden" id="landingView">
+    <h2 id="landingTitle">Verifying...</h2>
+    <p id="landingMsg"></p>
+
+    <form id="attendanceForm" class="hidden">
+      <input type="text" id="studentName" placeholder="Full Name" required />
+      <input type="text" id="studentId" placeholder="Roll No / Student ID" required />
+      <button type="submit" id="submitBtn">Mark Attendance</button>
+    </form>
+  </div>
+
+  <script>
+    const REFRESH_SECONDS = 10;
+    const params = new URLSearchParams(location.search);
+
+    if (params.has("token")) {
+      showLanding();
+    } else {
+      startGenerator();
+    }
+
+    async function showLanding() {
+      document.getElementById("generatorView").classList.add("hidden");
+      document.getElementById("landingView").classList.remove("hidden");
+
+      const token = params.get("token");
+      const title = document.getElementById("landingTitle");
+      const msg = document.getElementById("landingMsg");
+      const form = document.getElementById("attendanceForm");
+
+      try {
+        const res = await fetch(`/api/verify?token=${encodeURIComponent(token)}`);
+        const data = await res.json();
+
+        if (!data.valid) {
+          title.textContent = "⛔ QR Code Expired";
+          title.className = "bad";
+          msg.textContent = data.message;
+          return;
+        }
+
+        // Token verified — show the attendance form
+        title.textContent = "✅ Verified";
+        title.className = "ok";
+        msg.textContent = "Enter your details to mark attendance:";
+        form.classList.remove("hidden");
+
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const btn = document.getElementById("submitBtn");
+          btn.disabled = true;
+          btn.textContent = "Submitting...";
+
+          const submitRes = await fetch("/api/attendance", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              submitToken: data.submitToken,
+              name: document.getElementById("studentName").value,
+              studentId: document.getElementById("studentId").value,
+            }),
+          });
+          const result = await submitRes.json();
+
+          form.classList.add("hidden");
+          if (result.ok) {
+            title.textContent = "🎉 Attendance Recorded";
+            title.className = "ok";
+          } else {
+            title.textContent = "⛔ Could Not Record";
+            title.className = "bad";
+          }
+          msg.textContent = result.message;
+        });
+      } catch {
+        title.textContent = "⚠️ Connection Error";
+        title.className = "bad";
+        msg.textContent = "Could not reach the backend server.";
+      }
+    }
+
+    function startGenerator() {
+      let timeLeft = REFRESH_SECONDS;
+      const qrContainer = document.getElementById("qrcode");
+      const countdownEl = document.getElementById("countdown");
+
+      async function generateQR() {
+        try {
+          const res = await fetch("/api/token");
+          const { token } = await res.json();
+          const url = new URL(location.origin + location.pathname);
+          url.searchParams.set("token", token);
+
+          qrContainer.innerHTML = "";
+          new QRCode(qrContainer, { text: url.toString(), width: 220, height: 220 });
+        } catch (err) {
+          console.error("Failed to fetch token:", err);
+        }
+      }
+
+      generateQR();
+
+      setInterval(() => {
+        timeLeft--;
+        if (timeLeft <= 0) {
+          generateQR();
+          timeLeft = REFRESH_SECONDS;
+        }
+        countdownEl.textContent = timeLeft;
+      }, 1000);
+    }
+  </script>
+</body>
+</html>
