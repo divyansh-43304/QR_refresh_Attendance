@@ -25,10 +25,17 @@ const submitTokens = new Map();
 const markedStudents = new Set(); // Layer 1: Blocks duplicate Student IDs
 const markedIPs = new Set();      // Layer 3: Blocks same device IP (even Incognito)
 
-const auth = new google.auth.GoogleAuth({
-  keyFile: path.join(__dirname, "service-account.json"),
-  scopes: ["https://www.googleapis.com/auth/presentations"],
-});
+const auth = new google.auth.GoogleAuth(
+  process.env.GOOGLE_CREDENTIALS
+    ? {
+        credentials: JSON.parse(process.env.GOOGLE_CREDENTIALS),
+        scopes: ["https://www.googleapis.com/auth/presentations"],
+      }
+    : {
+        keyFile: path.join(__dirname, "service-account.json"),
+        scopes: ["https://www.googleapis.com/auth/presentations"],
+      }
+);
 const slides = google.slides({ version: "v1", auth });
 
 function pruneExpired(map) {
